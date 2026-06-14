@@ -1,0 +1,25 @@
+# Hermes config.yaml additions for hermes-cluster-addons
+# Merge these sections into your $HERMES_HOME/config.yaml
+
+# ── 1. Add "cluster" to every platform you want GPU access on ──────────────
+platform_toolsets:
+  cli:        [shell, files, web, cluster]
+  telegram:   [shell, files, web, cluster]
+  discord:    [shell, files, web, cluster]
+  # ... repeat for whatsapp, slack, signal, etc.
+
+# ── 2. Enable the cluster-routing skill on every session ───────────────────
+skills:
+  always_active: [cluster-routing]
+
+# ── 3. (Optional) FTTF Holographic RAG memory config ──────────────────────
+plugins:
+  hermes-memory-store:
+    fttf:
+      chroma_path: C:\Users\YOU\Projects\AI_Command_Center\chroma_db_storage
+      chroma_collection: my_codebase
+      ollama_url: http://localhost:11434/api/embeddings
+      embed_model: nomic-embed-text
+      holo_dim: 10000
+      holo_n_banks: 4
+      max_snippet_chars: 1500
