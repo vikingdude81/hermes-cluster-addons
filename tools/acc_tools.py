@@ -257,60 +257,119 @@ registry.register(
 
 # ---------------------------------------------------------------------------
 # ResearchRouter — parallel multi-source research fan-out
-# Ports the concept from ACC's research_router.py + research_sources/
-# Uses the adapters already available in ACC's venv via subprocess.
+# Calls arXiv, GitHub, and HuggingFace APIs directly via httpx.
+# No ACC subprocess dependency — runs entirely in the Hermes venv.
 # ---------------------------------------------------------------------------
+
+def _fetch_arxiv(query: str, max_results: int) -> str:
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    import httpx
+    params = urllib.parse.urlencode({
+        "search_query": f"all:{query}",
+        "start": 0,
+        "max_results": max_results,
+        "sortBy": "submittedDate",
+        "sortOrder": "descending",
+    })
+    try:
+        r = httpx.get(f"https://export.arxiv.org/api/query?{params}", timeout=15)
+        root = ET.fromstring(r.text)
+        ns = {"atom": "http://www.w3.org/2005/Atom"}
+        entries = root.findall("atom:entry", ns)
+        if not entries:
+            return "No results."
+        out = []
+        for e in entries[:max_results]:
+            title   = (e.findtext("atom:title", "", ns) or "").strip().replace("\n", " ")
+            summary = (e.findtext("atom:summary", "", ns) or "").strip().replace("\n", " ")[:300]
+            link    = next((l.get("href","") for l in e.findall("atom:link", ns) if l.get("rel") == "alternate"), "")
+            out.append(f"[{title}]\n{summary}\nURL: {link}")
+        return "\n\n".join(out)
+    except Exception as e:
+        return f"arXiv error: {e}"
+
+
+def _fetch_github(query: str, max_results: int) -> str:
+    import httpx
+    try:
+        r = httpx.get(
+            "https://api.github.com/search/repositories",
+            params={"q": query, "sort": "stars", "order": "desc", "per_page": max_results},
+            headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+            timeout=15,
+        )
+        items = r.json().get("items", [])
+        if not items:
+            return "No results."
+        out = []
+        for item in items[:max_results]:
+            desc = (item.get("description") or "")[:200]
+            out.append(
+                f"[{item['full_name']}] ★{item.get('stargazers_count', 0)}\n"
+                f"{desc}\nURL: {item.get('html_url', '')}"
+            )
+        return "\n\n".join(out)
+    except Exception as e:
+        return f"GitHub error: {e}"
+
+
+def _fetch_huggingface(query: str, max_results: int) -> str:
+    import httpx
+    # HF search works best with short keyword terms — use first 2 words
+    short_q = " ".join(query.split()[:2])
+    results = []
+    # Search models
+    try:
+        r = httpx.get(
+            "https://huggingface.co/api/models",
+            params={"search": short_q, "limit": max_results, "sort": "downloads", "direction": -1},
+            timeout=15,
+        )
+        for m in r.json()[:max_results]:
+            mid = m.get("id", "?")
+            tags = ", ".join(m.get("tags", [])[:5])
+            dl = m.get("downloads", 0)
+            results.append(f"[Model: {mid}] downloads:{dl}\ntags: {tags}\nURL: https://huggingface.co/{mid}")
+    except Exception as e:
+        results.append(f"HF models error: {e}")
+    # Search spaces
+    try:
+        r = httpx.get(
+            "https://huggingface.co/api/spaces",
+            params={"search": short_q, "limit": 3, "sort": "likes", "direction": -1},
+            timeout=15,
+        )
+        for s in r.json()[:3]:
+            sid = s.get("id", "?")
+            likes = s.get("likes", 0)
+            results.append(f"[Space: {sid}] likes:{likes}\nURL: https://huggingface.co/spaces/{sid}")
+    except Exception as e:
+        results.append(f"HF spaces error: {e}")
+    return "\n\n".join(results) if results else "No results."
+
 
 def _handle_research_parallel(query: str, sources: List[str], max_results: int) -> str:
     """
-    Fan-out query to multiple research sources in parallel.
-    Each source runs in its own thread, results are merged and ranked.
+    Fan-out query to multiple research sources in parallel using direct API calls.
     """
-    sources = sources or ["arxiv", "github", "huggingface", "web"]
+    sources = sources or ["arxiv", "github", "huggingface"]
 
-    def _fetch_source(source: str) -> tuple[str, str]:
-        snippet = f"""
-import sys, json
-sys.path.insert(0, r"{_CLUSTER_DIR}")
-try:
-    from research_sources.{source}_adapter import {source.capitalize()}Adapter
-    adapter = {source.capitalize()}Adapter()
-    results = adapter.search({query!r}, max_results={max_results})
-    out = []
-    for r in results:
-        out.append(f"[{{r.get('title', r.get('name', '?'))}}]\\n{{r.get('summary', r.get('description', r.get('snippet', '')))[:400]}}\\nURL: {{r.get('url', r.get('html_url', ''))}}")
-    print("\\n\\n".join(out) if out else "No results.")
-except ImportError as e:
-    # Adapter not found — try research_router directly
-    try:
-        from research_router import ResearchRouter
-        router = ResearchRouter()
-        batch = router.search({query!r}, sources=[{source!r}], max_results={max_results})
-        out = []
-        for r in (batch.results if hasattr(batch, 'results') else []):
-            out.append(f"[{{getattr(r, 'title', '?')}}]\\n{{str(getattr(r, 'summary', getattr(r, 'snippet', '')))[:400]}}\\nURL: {{getattr(r, 'url', '')}}")
-        print("\\n\\n".join(out) if out else "No results.")
-    except Exception as e2:
-        print(f"[{source}] unavailable: {{e2}}")
-except Exception as e:
-    print(f"[{source}] error: {{e}}")
-"""
-        import subprocess
-        try:
-            result = subprocess.run(
-                [_CLUSTER_PYTHON, "-c", snippet],
-                capture_output=True, text=True, timeout=30, cwd=_CLUSTER_DIR,
-                env={**os.environ, "PYTHONPATH": _CLUSTER_DIR},
-            )
-            return source, result.stdout.strip() or result.stderr.strip()[:500]
-        except Exception as e:
-            return source, f"[ERROR] {e}"
+    _source_fns = {
+        "arxiv":       lambda: _fetch_arxiv(query, max_results),
+        "github":      lambda: _fetch_github(query, max_results),
+        "huggingface": lambda: _fetch_huggingface(query, max_results),
+    }
 
     output_parts = [f"# Research: {query}\n"]
     with ThreadPoolExecutor(max_workers=len(sources)) as ex:
-        futures = {ex.submit(_fetch_source, s): s for s in sources}
-        for f in as_completed(futures, timeout=35):
-            source, result = f.result()
+        futures = {ex.submit(_source_fns[s]): s for s in sources if s in _source_fns}
+        for f in as_completed(futures, timeout=30):
+            source = futures[f]
+            try:
+                result = f.result()
+            except Exception as e:
+                result = f"[ERROR] {e}"
             output_parts.append(f"## {source.upper()}\n{result}\n")
 
     return "\n".join(output_parts)

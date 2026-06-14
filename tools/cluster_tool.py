@@ -233,17 +233,35 @@ def _get_best_node(prefer: str = "any") -> Optional[Dict[str, Any]]:
 
 def _handle_cluster_query(task: str, timeout: int = _DEFAULT_TIMEOUT) -> str:
     """
-    Route a task through brain.py's full agent router (CodeAgent, ResearchAgent,
-    PlannerAgent, etc.). brain.py picks the right agent and GPU node automatically.
+    Route a task through brain.py's full agent router. Falls back to direct
+    heavy-tier call if brain.py can't be imported (e.g. missing optional deps).
     """
     snippet = f"""
-import sys, asyncio
+import sys
 sys.path.insert(0, r"{_CLUSTER_DIR}")
-
-# Import just the one-shot query path from brain to avoid full REPL startup
-from brain import run_one_shot
-result = run_one_shot({task!r})
-print(result)
+try:
+    from brain import run_one_shot
+    result = run_one_shot({task!r})
+    print(result)
+except Exception as e:
+    # brain.py unavailable — fall back to direct cluster call
+    import os
+    from openai import OpenAI
+    import config as _cc
+    node_url = _cc.HEAVY_SERVER if hasattr(_cc, 'HEAVY_SERVER') else _cc.NODES[0]['url']
+    api_key  = _cc.HEAVY_API_KEY if hasattr(_cc, 'HEAVY_API_KEY') else 'lm-studio'
+    model    = _cc.HEAVY_MODEL_ID if hasattr(_cc, 'HEAVY_MODEL_ID') else _cc.BRAIN_MODEL_ID
+    client = OpenAI(base_url=node_url, api_key=api_key, timeout={timeout})
+    resp = client.chat.completions.create(
+        model=model,
+        messages=[
+            {{"role": "system", "content": _cc.HEAVY_SYSTEM_MSG}},
+            {{"role": "user",   "content": {task!r}}},
+        ],
+        max_tokens=_cc.HEAVY_MAX_TOKENS,
+        temperature=_cc.HEAVY_TEMPERATURE,
+    )
+    print(resp.choices[0].message.content or '')
 """
     return _run_cluster_snippet(snippet, timeout=timeout)
 
