@@ -247,7 +247,7 @@ registry.register(
             "required": ["task"],
         },
     },
-    handler=lambda args: _handle_cluster_classify(args.get("task", "")),
+    handler=lambda args, **_: _handle_cluster_classify(args.get("task", "")),
     check_fn=_cluster_available,
     emoji="🗂️",
     description="Classify task type and get cluster routing recommendation",
@@ -353,7 +353,7 @@ registry.register(
             "required": ["query"],
         },
     },
-    handler=lambda args: _handle_research_parallel(
+    handler=lambda args, **_: _handle_research_parallel(
         args.get("query", ""),
         sources=args.get("sources", ["arxiv", "github", "huggingface", "web"]),
         max_results=min(int(args.get("max_results", 5)), 10),
@@ -440,7 +440,7 @@ registry.register(
             "required": ["conversation"],
         },
     },
-    handler=lambda args: _handle_memory_extract(args.get("conversation", "")),
+    handler=lambda args, **_: _handle_memory_extract(args.get("conversation", "")),
     check_fn=_cluster_available,
     emoji="🧠",
     description="Extract durable memories from conversation via cluster LLM",
@@ -570,7 +570,7 @@ registry.register(
             "required": [],
         },
     },
-    handler=lambda args: _handle_self_learner_report(
+    handler=lambda args, **_: _handle_self_learner_report(
         category=args.get("category", "all"),
         limit=min(int(args.get("limit", 20)), 50),
     ),

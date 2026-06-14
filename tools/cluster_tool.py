@@ -277,7 +277,7 @@ registry.register(
             "required": ["task"],
         },
     },
-    handler=lambda args: _handle_cluster_query(
+    handler=lambda args, **_: _handle_cluster_query(
         args.get("task", ""),
         timeout=int(args.get("timeout", _DEFAULT_TIMEOUT)),
     ),
@@ -329,7 +329,7 @@ registry.register(
             "required": ["task"],
         },
     },
-    handler=lambda args: _handle_cluster_heavy(args.get("task", "")),
+    handler=lambda args, **_: _handle_cluster_heavy(args.get("task", "")),
     check_fn=_cluster_available,
     emoji="⚡",
     description="Direct heavy-tier GPU generation on cluster",
@@ -378,7 +378,7 @@ registry.register(
             "required": ["task"],
         },
     },
-    handler=lambda args: _handle_cluster_fast(args.get("task", "")),
+    handler=lambda args, **_: _handle_cluster_fast(args.get("task", "")),
     check_fn=_cluster_available,
     emoji="⚡",
     description="Direct fast-tier GPU generation on cluster",
@@ -440,7 +440,7 @@ registry.register(
             "required": ["problem"],
         },
     },
-    handler=lambda args: _handle_cluster_deep_reason(args.get("problem", "")),
+    handler=lambda args, **_: _handle_cluster_deep_reason(args.get("problem", "")),
     check_fn=_cluster_available,
     emoji="🧠",
     description="27B reasoning tier on RTX 5090 for hard problems",
@@ -549,7 +549,7 @@ registry.register(
             "required": ["tasks"],
         },
     },
-    handler=lambda args: _handle_cluster_parallel(
+    handler=lambda args, **_: _handle_cluster_parallel(
         args.get("tasks", []),
         tier=args.get("tier", "heavy"),
     ),
@@ -619,7 +619,7 @@ registry.register(
             "required": ["query"],
         },
     },
-    handler=lambda args: _handle_cluster_search_code(
+    handler=lambda args, **_: _handle_cluster_search_code(
         args.get("query", ""),
         n_results=min(int(args.get("n_results", 10)), 25),
     ),
@@ -730,7 +730,7 @@ registry.register(
             "required": ["task"],
         },
     },
-    handler=lambda args: _handle_cluster_speculative(
+    handler=lambda args, **_: _handle_cluster_speculative(
         args.get("task", ""),
         context=args.get("context", ""),
     ),
